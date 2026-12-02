@@ -8,6 +8,7 @@ import AnnouncementsPage from './pages/AnnouncementsPage';
 import NotFoundPage from './pages/NotFoundPage';
 import RegisterPage from './pages/RegisterPage';
 import LoginPage from './pages/LoginPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import AdminPage from './pages/AdminPage';
 import ProfilePage from './pages/ProfilePage';
 import AddAlumniModal from './components/AddAlumniModal';
@@ -122,6 +123,7 @@ export default function App() {
       else if (path === 'announcements') setActivePage('announcements');
       else if (path === 'register') setActivePage('register');
       else if (path === 'login') setActivePage('login');
+      else if (path === 'reset-password' || path === 'forgot-password') setActivePage('reset-password');
       else if (path === 'admin') setActivePage('admin');
       else if (path === 'profile') setActivePage('profile');
       else if (path === '404') setActivePage('notfound');
@@ -270,6 +272,10 @@ export default function App() {
             onLoginSuccess={handleLoginSuccess}
             setActivePage={navigateTo}
           />
+        )}
+
+        {activePage === 'reset-password' && (
+          <ResetPasswordPage setActivePage={navigateTo} />
         )}
 
         {activePage === 'admin' && (

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { IconGraduationCap, IconBriefcase, IconCheck, IconShield, IconUsers } from '../components/Icons';
 
 export default function ProfilePage({ token, currentUser, onProfileUpdated, setActivePage }) {
-  const [activeTab, setActiveTab] = useState('profile'); // 'profile', 'applications', 'postings'
+  const [activeTab, setActiveTab] = useState('profile'); // 'profile', 'applications', 'postings', 'card'
   const [formData, setFormData] = useState({
     name: '',
     department: '',
@@ -11,6 +11,10 @@ export default function ProfilePage({ token, currentUser, onProfileUpdated, setA
   });
   const [applications, setApplications] = useState([]);
   const [postings, setPostings] = useState([]);
+  const [digitalCard, setDigitalCard] = useState(null);
+  const [cardLoading, setCardLoading] = useState(false);
+  const [verifyResult, setVerifyResult] = useState(null);
+  const [verifying, setVerifying] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
@@ -43,9 +47,50 @@ export default function ProfilePage({ token, currentUser, onProfileUpdated, setA
     }
   }, [token]);
 
+  const fetchDigitalCard = useCallback(async () => {
+    if (!token) return;
+    setCardLoading(true);
+    setVerifyResult(null);
+    try {
+      const res = await fetch('http://127.0.0.1:8000/api/cards/me', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        setDigitalCard(await res.json());
+      }
+    } catch (err) {
+      console.error('Dijital mensup kartı alınamadı:', err);
+    } finally {
+      setCardLoading(false);
+    }
+  }, [token]);
+
+  const handleVerifyCard = async () => {
+    if (!digitalCard?.verification_code) return;
+    setVerifying(true);
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:8000/api/cards/verify/${encodeURIComponent(digitalCard.verification_code)}`
+      );
+      if (res.ok) {
+        setVerifyResult(await res.json());
+      }
+    } catch (err) {
+      console.error('Kart doğrulama hatası:', err);
+    } finally {
+      setVerifying(false);
+    }
+  };
+
   useEffect(() => {
     fetchMyData();
   }, [fetchMyData]);
+
+  useEffect(() => {
+    if (activeTab === 'card' && !digitalCard) {
+      fetchDigitalCard();
+    }
+  }, [activeTab, digitalCard, fetchDigitalCard]);
 
   const handleProfileSubmit = async (e) => {
     e.preventDefault();
@@ -147,6 +192,16 @@ export default function ProfilePage({ token, currentUser, onProfileUpdated, setA
           }`}
         >
           Yayınladığım İlanlar ({postings.length})
+        </button>
+        <button
+          onClick={() => setActiveTab('card')}
+          className={`pb-2.5 transition-colors ${
+            activeTab === 'card'
+              ? 'text-[#7C1D26] border-b-2 border-[#7C1D26] font-bold'
+              : 'text-[#5A5854] hover:text-[#161616]'
+          }`}
+        >
+          Dijital Mensup Kartı (QR)
         </button>
       </div>
 
@@ -329,6 +384,144 @@ export default function ProfilePage({ token, currentUser, onProfileUpdated, setA
               Henüz yayınladığınız bir iş ilanı bulunmamaktadır.
             </div>
           )}
+        </div>
+      )}
+
+      {/* 4. SEKME: DİJİTAL MENSUP KARTI & HARİCİ QR SERVİSİ */}
+      {activeTab === 'card' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-7 bg-white border border-[#E2DFD7] rounded-sm overflow-hidden">
+            {/* Kart Üst Şeridi */}
+            <div className="bg-[#0F2942] text-white px-6 py-4 flex justify-between items-center border-b-4 border-[#7C1D26]">
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-widest text-white/75">
+                  T.C. İstanbul Üniversitesi &bull; Kuruluş 1453
+                </div>
+                <h3 className="font-serif text-lg font-bold tracking-tight mt-0.5">
+                  Dijital Mensup Kimlik Kartı
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] uppercase px-2 py-1 border border-white/30 text-white">
+                {currentUser.role}
+              </span>
+            </div>
+
+            {cardLoading ? (
+              <div className="p-10 text-center text-xs font-mono text-[#5A5854]">
+                Harici QR servisinden dijital kart oluşturuluyor...
+              </div>
+            ) : digitalCard ? (
+              <div className="p-6 sm:p-8 flex flex-col sm:flex-row justify-between gap-6 items-start sm:items-center">
+                <div className="space-y-3 flex-1">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase text-[#5A5854]">Ad Soyad</div>
+                    <div className="font-serif text-xl font-bold text-[#161616]">
+                      {digitalCard.member.name}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4 pt-1">
+                    <div>
+                      <div className="font-mono text-[10px] uppercase text-[#5A5854]">Fakülte / Bölüm</div>
+                      <div className="text-xs font-semibold text-[#161616] mt-0.5">
+                        {digitalCard.member.department}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-mono text-[10px] uppercase text-[#5A5854]">Dönem / Yıl</div>
+                      <div className="font-mono text-xs font-semibold text-[#161616] mt-0.5">
+                        {digitalCard.member.graduation_year}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="font-mono text-[10px] uppercase text-[#5A5854]">Statü / Unvan</div>
+                    <div className="text-xs text-[#161616] mt-0.5">
+                      {digitalCard.member.role_label} &bull; {digitalCard.member.title}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-[#E2DFD7]">
+                    <div className="font-mono text-[10px] uppercase text-[#5A5854]">İmzalı Doğrulama Kodu</div>
+                    <div className="font-mono text-xs font-bold text-[#7C1D26] mt-0.5">
+                      {digitalCard.verification_code}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Harici QR API Görseli */}
+                <div className="shrink-0 bg-[#FAF9F6] border border-[#E2DFD7] p-3 rounded-sm text-center">
+                  <img
+                    src={digitalCard.qr.image_data_uri}
+                    alt="İstanbul Üniversitesi Mensup Doğrulama QR Kodu"
+                    className="w-40 h-40 object-contain mx-auto"
+                  />
+                  <div className="font-mono text-[10px] text-[#5A5854] mt-2">
+                    QR Provider: {digitalCard.qr.provider}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="p-10 text-center text-xs text-[#5A5854]">
+                Dijital kart verisi yüklenemedi.
+              </div>
+            )}
+          </div>
+
+          {/* Sağ Kolon: Doğrulama Testi ve Dış Servis Bilgisi */}
+          <div className="lg:col-span-5 space-y-6">
+            <div className="bg-[#F2F0EA] border border-[#E2DFD7] p-6 rounded-sm">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#0F2942] font-semibold mb-1">
+                Out Service #2 &bull; QR Server API
+              </div>
+              <h4 className="font-serif text-base font-bold text-[#161616] mb-2">
+                Anlık Sicil Doğrulama Testi
+              </h4>
+              <p className="text-xs text-[#5A5854] leading-relaxed mb-4">
+                Dijital kartınız HMAC-SHA256 imzası ile üretilir ve harici QR API servisi üzerinden kodlanır. Aşağıdaki buton ile herkese açık doğrulama uç noktasını test edebilirsiniz.
+              </p>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleVerifyCard}
+                  disabled={verifying || !digitalCard}
+                  className="px-4 py-2 bg-[#0F2942] hover:bg-[#183856] text-white text-xs font-semibold uppercase tracking-wider rounded-sm transition-colors disabled:opacity-60"
+                >
+                  {verifying ? 'Doğrulanıyor...' : 'Kartı Şimdi Doğrula'}
+                </button>
+                <button
+                  type="button"
+                  onClick={fetchDigitalCard}
+                  disabled={cardLoading}
+                  className="px-4 py-2 bg-white border border-[#E2DFD7] hover:bg-[#FAF9F6] text-[#161616] text-xs font-semibold rounded-sm transition-colors"
+                >
+                  QR Yenile
+                </button>
+              </div>
+
+              {verifyResult && (
+                <div className={`mt-4 p-3.5 border rounded-sm text-xs font-mono ${
+                  verifyResult.valid
+                    ? 'bg-[#1E4D2B]/10 border-[#1E4D2B]/25 text-[#1E4D2B]'
+                    : 'bg-[#7C1D26]/10 border-[#7C1D26]/25 text-[#7C1D26]'
+                }`}>
+                  <div className="font-bold uppercase">
+                    {verifyResult.valid ? 'GEÇERLİ MENSUP KAYDI' : 'DOĞRULAMA BAŞARISIZ'}
+                  </div>
+                  <div className="mt-1">
+                    {verifyResult.status || verifyResult.reason}
+                  </div>
+                  {verifyResult.member && (
+                    <div className="mt-1 text-[11px] text-[#161616]">
+                      {verifyResult.member.name} &bull; {verifyResult.member.department} ({verifyResult.member.graduation_year})
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

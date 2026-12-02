@@ -6,10 +6,25 @@ export default function AdminPage({ token, currentUser, setActivePage }) {
   const [users, setUsers] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
-  const [activeTab, setActiveTab] = useState('users'); // 'users', 'jobs', 'announcements'
+  const [servicesStatus, setServicesStatus] = useState(null);
+  const [activeTab, setActiveTab] = useState('users'); // 'users', 'jobs', 'announcements', 'services'
   const [loading, setLoading] = useState(true);
   const [actionMessage, setActionMessage] = useState(null);
   const [error, setError] = useState(null);
+
+  // Mailtrap Test Formu State'leri
+  const [mailForm, setMailForm] = useState({
+    to_email: currentUser?.email || 'test@alumni.istanbul.edu.tr',
+    subject: 'İstanbul Üniversitesi Mezun Platformu — Mailtrap Test İletisi',
+    message: 'Yönetici paneli üzerinden gönderilen SMTP bağlantı doğrulama e-postasıdır.'
+  });
+  const [sendingMail, setSendingMail] = useState(false);
+  const [mailResult, setMailResult] = useState(null);
+  const [mailError, setMailError] = useState(null);
+
+  // QR Dış Servis Testi State'leri
+  const [testingQr, setTestingQr] = useState(false);
+  const [qrTestResult, setQrTestResult] = useState(null);
 
   const showNotification = (msg) => {
     setActionMessage(msg);
@@ -37,12 +52,25 @@ export default function AdminPage({ token, currentUser, setActivePage }) {
       // 4. Duyurular
       const annRes = await fetch('http://127.0.0.1:8000/announcements/', { headers });
       if (annRes.ok) setAnnouncements(await annRes.json());
+
+      // 5. Dış Servisler Durumu
+      const svcRes = await fetch('http://127.0.0.1:8000/api/admin/services/status', { headers });
+      if (svcRes.ok) setServicesStatus(await svcRes.json());
     } catch (err) {
       setError('Veriler yüklenirken bir hata oluştu.');
     } finally {
       setLoading(false);
     }
   }, [token]);
+
+  useEffect(() => {
+    if (currentUser?.email) {
+      setMailForm((prev) => ({
+        ...prev,
+        to_email: prev.to_email || currentUser.email
+      }));
+    }
+  }, [currentUser]);
 
   useEffect(() => {
     fetchAdminData();
@@ -132,6 +160,53 @@ export default function AdminPage({ token, currentUser, setActivePage }) {
       fetchAdminData();
     } catch (err) {
       alert(err.message);
+    }
+  };
+
+  // Mailtrap Test E-postası Gönderimi
+  const handleSendTestMail = async (e) => {
+    e.preventDefault();
+    setSendingMail(true);
+    setMailResult(null);
+    setMailError(null);
+    try {
+      const res = await fetch('http://127.0.0.1:8000/api/admin/mail/test', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(mailForm)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || 'Test e-postası gönderilemedi.');
+      }
+      setMailResult(data);
+      showNotification('Test e-postası gönderim isteği tamamlandı.');
+    } catch (err) {
+      setMailError(err.message || 'Mail gönderimi sırasında hata oluştu.');
+    } finally {
+      setSendingMail(false);
+    }
+  };
+
+  // İkinci Dış Servis: QR API Bağlantı Testi
+  const handleTestQrService = async () => {
+    setTestingQr(true);
+    setQrTestResult(null);
+    try {
+      const res = await fetch('http://127.0.0.1:8000/api/admin/qr/test', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'QR servisi test edilemedi.');
+      setQrTestResult(data);
+      showNotification('Harici QR servisi yanıt verdi.');
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setTestingQr(false);
     }
   };
 
@@ -254,6 +329,16 @@ export default function AdminPage({ token, currentUser, setActivePage }) {
           }`}
         >
           Resmi Duyurular ({announcements.length})
+        </button>
+        <button
+          onClick={() => setActiveTab('services')}
+          className={`pb-2.5 transition-colors ${
+            activeTab === 'services'
+              ? 'text-[#7C1D26] border-b-2 border-[#7C1D26] font-bold'
+              : 'text-[#5A5854] hover:text-[#161616]'
+          }`}
+        >
+          Dış Servisler &amp; E-posta Testi
         </button>
       </div>
 
@@ -386,6 +471,195 @@ export default function AdminPage({ token, currentUser, setActivePage }) {
             {announcements.length === 0 && (
               <div className="py-12 text-center text-xs text-[#5A5854]">Yayında duyuru bulunmamaktadır.</div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* 4. SEKME: DIŞ SERVİSLER & MAILTRAP TESTİ */}
+      {activeTab === 'services' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          {/* Sol Kolon: Mailtrap Test Formu */}
+          <div className="lg:col-span-7 bg-white border border-[#E2DFD7] p-6 sm:p-8 rounded-sm">
+            <div className="pb-4 mb-6 border-b border-[#E2DFD7]">
+              <div className="font-mono text-[11px] uppercase tracking-wider text-[#7C1D26] font-semibold mb-1">
+                Out Service #1 &bull; Mailing (Mailtrap Sandbox SMTP)
+              </div>
+              <h3 className="font-serif text-xl font-bold text-[#161616]">
+                E-posta Gönderim Testi
+              </h3>
+              <p className="text-xs text-[#5A5854] mt-1">
+                [Controller] &rarr; MailService &rarr; MailtrapSMTPProvider hattı üzerinden canlı test iletisi gönderir.
+              </p>
+            </div>
+
+            {mailError && (
+              <div className="mb-4 p-3 bg-[#7C1D26]/10 border border-[#7C1D26]/25 text-[#7C1D26] text-xs font-mono">
+                {mailError}
+              </div>
+            )}
+
+            {mailResult && (
+              <div className="mb-5 p-4 bg-[#FAF9F6] border border-[#0F2942]/30 rounded-sm text-xs space-y-1.5">
+                <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-2">
+                  <span className="font-mono font-bold uppercase text-[#0F2942]">
+                    Gönderim Raporu
+                  </span>
+                  <span className="font-mono text-[10px] px-2 py-0.5 border border-[#0F2942]/25 bg-[#0F2942]/10 text-[#0F2942] uppercase">
+                    {mailResult.provider}
+                  </span>
+                </div>
+                <p className="text-[#161616]">{mailResult.detail}</p>
+                <div className="font-mono text-[11px] text-[#5A5854] pt-1">
+                  Alıcı: {mailResult.to} &bull; Sunucu: {mailResult.host}:{mailResult.port}
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleSendTestMail} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#161616] mb-1">
+                  Alıcı E-posta Adresi *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={mailForm.to_email}
+                  onChange={(e) => setMailForm({ ...mailForm, to_email: e.target.value })}
+                  className="w-full px-3 py-2 bg-white border border-[#E2DFD7] text-xs sm:text-sm text-[#161616] font-mono focus:outline-none focus:border-[#0F2942] rounded-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#161616] mb-1">
+                  Konu Başlığı *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={mailForm.subject}
+                  onChange={(e) => setMailForm({ ...mailForm, subject: e.target.value })}
+                  className="w-full px-3 py-2 bg-white border border-[#E2DFD7] text-xs sm:text-sm text-[#161616] focus:outline-none focus:border-[#0F2942] rounded-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#161616] mb-1">
+                  Test Mesaj İçeriği *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={mailForm.message}
+                  onChange={(e) => setMailForm({ ...mailForm, message: e.target.value })}
+                  className="w-full px-3 py-2 bg-white border border-[#E2DFD7] text-xs sm:text-sm text-[#161616] focus:outline-none focus:border-[#0F2942] rounded-sm"
+                />
+              </div>
+
+              <div className="pt-2">
+                <button
+                  type="submit"
+                  disabled={sendingMail}
+                  className="px-5 py-2.5 bg-[#0F2942] hover:bg-[#183856] text-white text-xs font-semibold uppercase tracking-wider rounded-sm transition-colors disabled:opacity-60"
+                >
+                  {sendingMail ? 'Gönderiliyor...' : 'Mailtrap Test E-postası Gönder'}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Sağ Kolon: Servis Yapılandırma ve Sağlık Durumu */}
+          <div className="lg:col-span-5 space-y-6">
+            <div className="bg-[#F2F0EA] border border-[#E2DFD7] p-6 rounded-sm">
+              <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#E2DFD7]">
+                <h4 className="font-serif text-base font-bold text-[#161616]">
+                  Mailtrap SMTP Durumu
+                </h4>
+                <span className={`font-mono text-[10px] uppercase px-2 py-0.5 border ${
+                  servicesStatus?.mailing?.configured
+                    ? 'bg-[#1E4D2B]/10 text-[#1E4D2B] border-[#1E4D2B]/25 font-bold'
+                    : 'bg-[#7C1D26]/10 text-[#7C1D26] border-[#7C1D26]/25 font-bold'
+                }`}>
+                  {servicesStatus?.mailing?.configured ? 'CANLI SANDBOX' : 'MOCK MOD'}
+                </span>
+              </div>
+
+              <div className="space-y-2 text-xs text-[#5A5854]">
+                <div>
+                  <span className="font-semibold text-[#161616]">Aktif Provider:</span>{' '}
+                  <span className="font-mono">{servicesStatus?.mailing?.provider || '-'}</span>
+                </div>
+                <div>
+                  <span className="font-semibold text-[#161616]">SMTP Sunucusu:</span>{' '}
+                  <span className="font-mono">
+                    {servicesStatus?.mailing?.host || 'sandbox.smtp.mailtrap.io'}:
+                    {servicesStatus?.mailing?.port || 2525}
+                  </span>
+                </div>
+                <div>
+                  <span className="font-semibold text-[#161616]">Gönderici:</span>{' '}
+                  <span className="font-mono">{servicesStatus?.mailing?.from_email || '-'}</span>
+                </div>
+                <p className="pt-2 text-[11px] leading-relaxed border-t border-[#E2DFD7] mt-3">
+                  {servicesStatus?.mailing?.message || 'Servis durumu okunuyor...'}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#E2DFD7] p-6 rounded-sm">
+              <div className="flex items-center justify-between pb-3 mb-3 border-b border-[#E2DFD7]">
+                <div>
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#0F2942] font-semibold">
+                    Out Service #2 &bull; QR Server API
+                  </div>
+                  <h4 className="font-serif text-base font-bold text-[#161616]">
+                    Dijital Mensup Kartı QR Servisi
+                  </h4>
+                </div>
+                <span className="font-mono text-[10px] uppercase px-2 py-0.5 border bg-[#1E4D2B]/10 text-[#1E4D2B] border-[#1E4D2B]/25 font-bold">
+                  AKTİF
+                </span>
+              </div>
+
+              <p className="text-xs text-[#5A5854] leading-relaxed mb-4">
+                {servicesStatus?.digital_card_qr?.message || 'Harici QR API üzerinden doğrulanabilir mensup kartları üretir.'}
+              </p>
+
+              <button
+                type="button"
+                onClick={handleTestQrService}
+                disabled={testingQr}
+                className="px-4 py-2 bg-[#0F2942] hover:bg-[#183856] text-white text-xs font-semibold uppercase tracking-wider rounded-sm transition-colors disabled:opacity-60"
+              >
+                {testingQr ? 'QR Üretiliyor...' : 'Harici QR Servisini Test Et'}
+              </button>
+
+              {qrTestResult && (
+                <div className="mt-4 p-3 bg-[#FAF9F6] border border-[#E2DFD7] rounded-sm flex items-center gap-4">
+                  <img
+                    src={qrTestResult.image_data_uri}
+                    alt="Admin QR Test Çıktısı"
+                    className="w-20 h-20 border border-[#E2DFD7] bg-white p-1"
+                  />
+                  <div className="text-[11px] font-mono text-[#5A5854] space-y-1">
+                    <div className="text-[#161616] font-bold">Provider: {qrTestResult.provider}</div>
+                    <div>Kaynak: {qrTestResult.source}</div>
+                    <div>Erişim: {qrTestResult.reachable ? 'Sunucu Doğrudan Çekti' : 'URL Fallback'}</div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white border border-[#E2DFD7] p-6 rounded-sm">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#0F2942] font-semibold mb-1">
+                Mimari Katman Akışı
+              </div>
+              <div className="font-mono text-xs text-[#161616] p-3 bg-[#FAF9F6] border border-[#E2DFD7] rounded-sm">
+                [ Controller ] &rarr; [ Service ] &rarr; [ Provider ]
+              </div>
+              <p className="text-[11px] text-[#5A5854] mt-3 leading-relaxed">
+                Kayıt (Register), Parola Sıfırlama (Reset Password) ve Dijital Mensup Kartı (QR) işlemleri aynı katmanlı mimari üzerinden çalışır.
+              </p>
+            </div>
           </div>
         </div>
       )}

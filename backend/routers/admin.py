@@ -1,8 +1,18 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from database import get_db
-from models import User, JobPosting, Application, Announcement, UserResponse, UserRoleUpdate
+from models import (
+    User,
+    JobPosting,
+    Application,
+    Announcement,
+    UserResponse,
+    UserRoleUpdate,
+    TestMailRequest,
+)
 from dependencies import require_admin
+from services.mail_service import mail_service
+from services.card_service import digital_card_service
 from typing import List
 
 router = APIRouter(prefix="/admin", tags=["Admin Oversight & Management"])
@@ -135,3 +145,60 @@ def delete_announcement_by_admin(
     db.delete(ann)
     db.commit()
     return None
+
+
+@router.get("/services/status")
+def get_external_services_status(
+    admin: User = Depends(require_admin),
+):
+    mail_status = mail_service.get_provider_status()
+    qr_status = digital_card_service.get_provider_status()
+    return {
+        "architecture": "[Controller] -> Service -> Provider -> Out Services",
+        "mailing": mail_status,
+        "digital_card_qr": qr_status,
+    }
+
+
+@router.get("/qr/test")
+def test_qr_external_service(
+    admin: User = Depends(require_admin),
+):
+    result = digital_card_service.test_provider_connection(
+        sample_text=f"Istanbul Universitesi Admin QR Test | Sicil #{admin.id}"
+    )
+    return {
+        "status": "success",
+        **result,
+    }
+
+
+@router.post("/mail/test")
+def send_admin_test_email(
+    payload: TestMailRequest,
+    admin: User = Depends(require_admin),
+):
+    recipient = payload.to_email.strip()
+    if not recipient or "@" not in recipient:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Geçerli bir alıcı e-posta adresi giriniz.",
+        )
+
+    try:
+        result = mail_service.send_test_email(
+            to_email=recipient,
+            subject=(payload.subject or "").strip()
+            or "İstanbul Üniversitesi Mezun Platformu — Mailtrap Test İletisi",
+            message=(payload.message or "").strip()
+            or "Yönetici paneli üzerinden gönderilen SMTP bağlantı doğrulama e-postasıdır.",
+        )
+        return {
+            "status": "success",
+            **result,
+        }
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Mailtrap SMTP gönderimi başarısız oldu: {str(exc)}",
+        )

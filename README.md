@@ -28,14 +28,26 @@ Projede, kurumsal ihtiyaçlara cevap verecek hız ve modernliği sağlamak adın
 
 ---
 
-## 📐 Proje Dizin Yapısı ve MVC Mimarisi
-Proje, Backend ve Frontend olmak üzere iki bağımsız katmandan oluşmaktadır. Backend tarafında **MVC (Model-View-Controller)** / Katmanlı Mimari standartları eksiksiz olarak uygulanmıştır.
+## 📐 Proje Dizin Yapısı ve Katmanlı Mimari (`[Controller] -> Service -> Provider`)
+Proje, Backend ve Frontend olmak üzere iki bağımsız katmandan oluşmaktadır. Backend tarafında MVC ve **Katmanlı Mimari (`[Controller] -> Service -> Provider`)** uygulanarak iş mantığı ile harici servis (Out Service) sağlayıcıları birbirinden tamamen ayrıştırılmıştır.
+
+```text
+[ Controller (routers/) ] ──▶ [ Service (services/) ] ──▶ [ Provider (providers/) ] ──▶ [ Out Services ]
+```
+
+- **Controller Katmanı (`backend/routers/`):** HTTP isteklerini karşılar, Pydantic şemalarıyla giriş verilerini doğrular, yetkilendirme bağımlılıklarını (`dependencies.py`) uygular ve ilgili Service katmanını çağırır.
+- **Service Katmanı (`backend/services/`):** İş kurallarını, e-posta şablonlarını ve dijital mensup kartı imzalama/doğrulama akışlarını yönetir; dış servis protokollerine doğrudan bağımlı değildir.
+- **Provider Katmanı (`backend/providers/`):** Dış servislerle (`Mailtrap Sandbox SMTP`, `QR Server External API`) doğrudan iletişim kuran değiştirilebilir adaptör katmanıdır (`BaseMailProvider`, `BaseQRProvider`).
 
 ```text
 alumni/
 │
 ├── backend/
-│   ├── routers/           # [CONTROLLER] Web ve API kontrolcüleri (auth, admin, users, announcements, jobs)
+│   ├── routers/           # [CONTROLLER] Web ve API kontrolcüleri (auth, admin, cards, users, announcements, jobs)
+│   ├── services/          # [SERVICE] İş mantığı katmanı (mail_service, card_service)
+│   ├── providers/         # [PROVIDER] Dış servis adaptörleri (mail_provider -> Mailtrap, qr_provider -> QR API)
+│   ├── config.py          # [YAPILANDIRMA] .env ve ortam değişkeni yönetimi
+│   ├── .env.example       # Mailtrap ve dış servis ortam değişkeni şablonu
 │   ├── models.py          # [MODEL] SQLAlchemy veritabanı tabloları ve Pydantic şemaları
 │   ├── security.py        # [GÜVENLİK] JWT token oluşturma/çözme ve PBKDF2 parola hashleme
 │   ├── dependencies.py    # [YETKİLENDIRME] Auth middleware ve RBAC bağımlılıkları (require_admin vb.)
@@ -46,7 +58,7 @@ alumni/
 │
 ├── frontend/              # [VIEW] React & Tailwind UI Katmanı
 │   ├── src/
-│   │   ├── pages/         # Sayfalar (Home, Directory, Jobs, Announcements, Login, Register, Profile, Admin)
+│   │   ├── pages/         # Sayfalar (Home, Directory, Jobs, Announcements, Login, Register, ResetPassword, Profile, Admin)
 │   │   ├── components/    # Ortak bileşenler (Navbar, Footer, Modals, Icons)
 │   │   └── App.jsx        # İstemci yönlendirmesi, Auth state yönetimi ve korumalı rotalar
 │   └── package.json       # Frontend bağımlılıkları
@@ -56,6 +68,28 @@ alumni/
 ├── docker-compose.yml     # Konteyner orkestrasyonu
 └── README.md              # Proje dokümantasyonu ve mimari rehberi
 ```
+
+---
+
+## 🌐 Dış Servis Entegrasyonları (Out Services)
+
+Platform, `Controller -> Service -> Provider` deseni üzerinden iki harici servisle entegre çalışır:
+
+### 1. Out Service → Mailing (`Mailtrap Sandbox SMTP`)
+- **Sağlayıcı:** `MailtrapSMTPProvider` (`backend/providers/mail_provider.py`) — Standart Python `smtplib` + `email.mime` ile `sandbox.smtp.mailtrap.io:2525` üzerinden `STARTTLS` bağlantısıyla HTML ve düz metin e-postalar gönderir.
+- **Yedek (Fallback) Mod:** `.env` dosyasında Mailtrap kimlik bilgileri henüz girilmemişse `MockMailProvider` devreye girerek sistemin kesintiye uğramasını önler ve e-posta içeriğini konsola raporlar.
+- **Kullanım Noktaları:**
+  - **Admin Panel Mail Testi:** `POST /api/admin/mail/test` ve `GET /api/admin/services/status` ile yönetici panelinden canlı Mailtrap testi.
+  - **Yeni Kayıt (Register):** `POST /api/auth/register` sonrasında yeni kullanıcıya otomatik kurumsal "Hoş Geldiniz" e-postası gönderimi.
+  - **Parola Sıfırlama (Reset Password):** `POST /api/auth/forgot-password` ile 30 dakika geçerli tek kullanımlık sıfırlama kodu/bağlantısı gönderimi ve `POST /api/auth/reset-password` ile parola güncelleme.
+- **Kurulum:** `backend/.env.example` dosyasını `backend/.env` olarak kopyalayıp Mailtrap Sandbox `MAILTRAP_USERNAME` ve `MAILTRAP_PASSWORD` bilgilerinizi tanımlamanız yeterlidir.
+
+### 2. Out Service → Dijital Mensup Kartı & QR Doğrulama (`QR Server API`)
+- **Sağlayıcı:** `QRServerProvider` (`backend/providers/qr_provider.py`) — Ücretsiz harici `https://api.qrserver.com/v1/create-qr-code/` servisi üzerinden her mensup için canlı QR kod üretir.
+- **İş Mantığı:** `DigitalCardService` (`backend/services/card_service.py`) her kullanıcı için HMAC-SHA256 imzalı benzersiz bir sicil doğrulama kodu (`IU-1453-<id>-<imza>`) oluşturur.
+- **Uç Noktalar:**
+  - `GET /api/cards/me` : Oturum açmış mensubun Dijital Kimlik Kartı ve harici QR görseli (`ProfilePage`).
+  - `GET /api/cards/verify/{verification_code}` : QR kod veya sicil doğrulama kodu ile herkese açık mensup doğrulama.
 
 ---
 

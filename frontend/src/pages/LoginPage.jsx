@@ -82,6 +82,13 @@ export default function LoginPage({ onLoginSuccess, setActivePage }) {
               <label className="text-xs font-semibold text-[#161616]">
                 Parola *
               </label>
+              <button
+                type="button"
+                onClick={() => setActivePage('reset-password')}
+                className="text-[11px] font-medium text-[#7C1D26] hover:underline"
+              >
+                Parolamı Unuttum
+              </button>
             </div>
             <input
               type="password"

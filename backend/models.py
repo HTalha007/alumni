@@ -1,8 +1,9 @@
-from sqlalchemy import Column, Integer, String, Text, ForeignKey, Boolean
+from sqlalchemy import Column, Integer, String, Text, ForeignKey, Boolean, DateTime
 from sqlalchemy.orm import relationship
 from database import Base
 from pydantic import BaseModel, EmailStr
 from typing import Optional
+from datetime import datetime, timezone
 
 class User(Base):
     __tablename__ = "users"
@@ -57,6 +58,20 @@ class Announcement(Base):
     content = Column(Text)
     category = Column(String, default="Genel")
     date = Column(String, nullable=True)
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    token = Column(String, unique=True, index=True, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    is_used = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    user = relationship("User")
 
 
 # ==========================================
@@ -125,3 +140,19 @@ class AnnouncementCreate(BaseModel):
     title: str
     content: str
     category: Optional[str] = "Genel"
+
+
+# --- Mail & Şifre Sıfırlama Şemaları ---
+class TestMailRequest(BaseModel):
+    to_email: str
+    subject: Optional[str] = "İstanbul Üniversitesi Mezun Platformu — Mailtrap Test İletisi"
+    message: Optional[str] = "Yönetici paneli üzerinden gönderilen SMTP bağlantı doğrulama e-postasıdır."
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str

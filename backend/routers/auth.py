@@ -1,9 +1,25 @@
+import secrets
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from database import get_db
-from models import User, JobPosting, Application, UserRegister, UserLogin, TokenResponse, UserResponse, UserProfileUpdate
+from config import settings
+from models import (
+    User,
+    JobPosting,
+    Application,
+    PasswordResetToken,
+    UserRegister,
+    UserLogin,
+    TokenResponse,
+    UserResponse,
+    UserProfileUpdate,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
+)
 from security import hash_password, verify_password, create_access_token
 from dependencies import get_current_user
+from services.mail_service import mail_service
 
 router = APIRouter(prefix="/auth", tags=["Authentication & Profile"])
 
@@ -39,6 +55,19 @@ def register_user(user_in: UserRegister, db: Session = Depends(get_db)):
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
+
+    # Yeni kullanıcıya MailService -> Provider üzerinden Hoş Geldiniz e-postası gönder
+    try:
+        mail_service.send_welcome_email(
+            user_name=new_user.name,
+            user_email=new_user.email,
+            role=new_user.role,
+            department=new_user.department or "İstanbul Üniversitesi",
+            login_url=f"{settings.frontend_base_url}/login",
+        )
+    except Exception as mail_err:
+        # E-posta hatası kullanıcı kaydını engellemez, loglanır
+        print(f"[MAIL WARNING] Hoş geldiniz e-postası gönderilemedi ({new_user.email}): {mail_err}")
 
     # JWT Access Token üret
     access_token = create_access_token(data={
@@ -163,3 +192,128 @@ def get_my_job_postings(
             "applications": app_list
         })
     return result
+
+
+@router.post("/forgot-password")
+def request_password_reset(
+    payload: ForgotPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    email_clean = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email_clean).first()
+
+    generic_message = (
+        "Eğer bu e-posta adresi sistemimizde kayıtlıysa, "
+        "parola sıfırlama bağlantısı ve doğrulama kodu gönderilmiştir."
+    )
+
+    if not user or not user.is_active:
+        return {
+            "status": "success",
+            "message": generic_message,
+            "provider": mail_service.get_provider_status().get("provider"),
+        }
+
+    # Kullanıcının önceki kullanılmamış sıfırlama kodlarını geçersiz kıl
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.is_used == False,
+    ).update({"is_used": True})
+
+    reset_token = secrets.token_urlsafe(24)
+    expires_minutes = 30
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=expires_minutes)
+
+    token_record = PasswordResetToken(
+        user_id=user.id,
+        token=reset_token,
+        expires_at=expires_at,
+        is_used=False,
+    )
+    db.add(token_record)
+    db.commit()
+
+    reset_url = f"{settings.frontend_base_url}/reset-password?token={reset_token}"
+
+    try:
+        mail_result = mail_service.send_password_reset_email(
+            user_name=user.name,
+            user_email=user.email,
+            reset_token=reset_token,
+            reset_url=reset_url,
+            expires_minutes=expires_minutes,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Parola sıfırlama e-postası gönderilemedi: {str(exc)}",
+        )
+
+    return {
+        "status": "success",
+        "message": generic_message,
+        "provider": mail_result.get("provider"),
+        "detail": mail_result.get("detail"),
+    }
+
+
+@router.post("/reset-password")
+def reset_password_with_token(
+    payload: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    token_clean = payload.token.strip()
+    if not token_clean:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Geçerli bir parola sıfırlama kodu giriniz.",
+        )
+
+    if len(payload.new_password) < 6:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Yeni parola en az 6 karakterden oluşmalıdır.",
+        )
+
+    record = (
+        db.query(PasswordResetToken)
+        .filter(
+            PasswordResetToken.token == token_clean,
+            PasswordResetToken.is_used == False,
+        )
+        .first()
+    )
+
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Parola sıfırlama kodu geçersiz veya daha önce kullanılmış.",
+        )
+
+    expires_at = record.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+    if datetime.now(timezone.utc) > expires_at:
+        record.is_used = True
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Parola sıfırlama kodunun süresi dolmuştur. Lütfen yeni bir talep oluşturun.",
+        )
+
+    user = db.query(User).filter(User.id == record.user_id).first()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Hesap bulunamadı veya aktif değil.",
+        )
+
+    user.hashed_password = hash_password(payload.new_password)
+    record.is_used = True
+    db.commit()
+
+    return {
+        "status": "success",
+        "message": "Parolanız başarıyla güncellendi. Yeni parolanız ile giriş yapabilirsiniz.",
+    }

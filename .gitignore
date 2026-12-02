@@ -3,3 +3,12 @@ node_modules/
 __pycache__/
 *.pyc
 .DS_Store
+.env
+backend/.env
+frontend/.env
+alumni.db
+backend/alumni.db
+logs/
+backend/logs/
+.antigravityrules
+
